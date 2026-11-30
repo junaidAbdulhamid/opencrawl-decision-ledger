@@ -1,0 +1,54 @@
+[
+  {
+    "id": "synthetic-p1",
+    "repo": "northstar-api",
+    "scope": "local",
+    "key": "http-port",
+    "time": "2026-10-01T12:00:00Z",
+    "kind": "decision",
+    "value": "8000",
+    "text": "Approved: use port 8000 for local development."
+  },
+  {
+    "id": "synthetic-p2",
+    "repo": "northstar-api",
+    "scope": "local",
+    "key": "http-port",
+    "time": "2026-10-02T12:00:00Z",
+    "kind": "revision",
+    "value": "8100",
+    "text": "Approved: replace local port 8000 with 8100. Staging is unchanged.",
+    "replaces": "synthetic-p1",
+    "previous_value": "8000"
+  },
+  {
+    "id": "synthetic-p3",
+    "repo": "northstar-api",
+    "scope": "local",
+    "key": "http-port",
+    "time": "2026-10-03T12:00:00Z",
+    "kind": "quotation",
+    "value": "8000",
+    "text": "The old migration guide said ‘use port 8000’; I’m quoting it to show what changed."
+  },
+  {
+    "id": "synthetic-p4",
+    "repo": "northstar-api",
+    "scope": "local",
+    "key": "http-port",
+    "time": "2026-10-04T12:00:00Z",
+    "kind": "proposal",
+    "value": "8200",
+    "text": "Could we use 8200 next cycle? Not decided."
+  },
+  {
+    "id": "synthetic-p5",
+    "repo": "northstar-api",
+    "scope": "staging",
+    "key": "http-port",
+    "time": "2026-10-05T12:00:00Z",
+    "kind": "decision",
+    "value": "8000",
+    "text": "Approved: staging HTTP traffic remains on port 8000."
+  }
+]

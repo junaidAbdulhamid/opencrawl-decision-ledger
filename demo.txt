@@ -1,0 +1,7 @@
+northstar-api / local / http-port: CURRENT
+Current: 8100 [synthetic-p2]
+Superseded: 8000 [synthetic-p1] -> 8100 [synthetic-p2]
+  synthetic-p1: Approved: use port 8000 for local development.
+  synthetic-p2: Approved: replace local port 8000 with 8100. Staging is unchanged.
+Ignored [synthetic-p3] quotation: 8000
+Ignored [synthetic-p4] proposal: 8200
