@@ -39,6 +39,28 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(r["status"], "ambiguous")
         self.assertIsNone(r["current"])
         self.assertIn("competing", r["unresolved_revisions"][0]["reason"])
+        self.assertEqual([p["id"] for p in r["candidates"]], ["synthetic-p2", "branch"])
+        self.assertEqual(r["unresolved_revisions"][0]["related_revision_ids"], ["synthetic-p2", "branch"])
+
+    def test_competing_branch_descendants_are_retained(self):
+        branch = dict(FIXTURE[1], id="branch", value="8300", time="2026-10-05T12:00:00Z")
+        leaf = dict(branch, id="branch-tip", value="8400", previous_value="8300", replaces="branch",
+                    time="2026-10-06T12:00:00Z")
+        items = FIXTURE + [branch, leaf]
+        r = local(items)
+        self.assertEqual(r, local(list(reversed(items))))
+        self.assertEqual(r["status"], "ambiguous")
+        self.assertEqual([p["id"] for p in r["candidates"]], ["synthetic-p2", "branch-tip"])
+        self.assertEqual(len(r["unresolved_revisions"]), 1)
+
+    def test_fractional_seconds_order_and_explicit_offset(self):
+        first = dict(FIXTURE[0], time="2026-10-01T12:00:00.1Z")
+        revised = dict(FIXTURE[1], time="2026-10-01T13:00:00.100001+01:00")
+        self.assertEqual(local([first, revised])["current"]["id"], "synthetic-p2")
+        for invalid in ("2026-10-01T12:00:00.1000001Z", "2026-10-01T12:00:00+00:60",
+                        "2026-10-01T12:00:00+01:00:30"):
+            with self.subTest(invalid=invalid), self.assertRaisesRegex(ValueError, "timezone"):
+                local([dict(first, time=invalid)])
 
     def test_independent_unlinked_decisions_abstain(self):
         another = dict(FIXTURE[0], id="new", value="8300")
@@ -98,6 +120,36 @@ class LedgerTests(unittest.TestCase):
             bad = subprocess.run(cmd, capture_output=True, text=True)
             self.assertEqual(bad.returncode, 2)
             self.assertIn("duplicate JSON key: 'scope'", bad.stderr)
+
+    def test_cli_invalid_json_constants_even_in_ignored_metadata(self):
+        cmd = [sys.executable, str(HERE / "decision_ledger.py"), "FIXTURE", "--repo", "northstar-api",
+               "--scope", "local", "--key", "http-port", "--json"]
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "bad.json"
+            cmd[2] = str(f)
+            for constant in ("NaN", "Infinity", "-Infinity"):
+                with self.subTest(constant=constant):
+                    f.write_text(json.dumps([dict(FIXTURE[0], metadata={"number": "constant"})])
+                                 .replace('"constant"', constant), encoding="utf-8")
+                    bad = subprocess.run(cmd, capture_output=True, text=True)
+                    self.assertEqual(bad.returncode, 2)
+                    self.assertEqual(bad.stdout, "")
+                    self.assertIn(f"nonstandard JSON constant: {constant}", bad.stderr)
+
+    def test_cli_invalid_unicode_and_excessive_json_depth(self):
+        cmd = [sys.executable, str(HERE / "decision_ledger.py"), "FIXTURE", "--repo", "northstar-api",
+               "--scope", "local", "--key", "http-port", "--json"]
+        with tempfile.TemporaryDirectory() as d:
+            f = Path(d) / "bad.json"
+            cmd[2] = str(f)
+            for body, message in ((json.dumps([dict(FIXTURE[0], text="\ud800")]), "unpaired Unicode surrogate"),
+                                  ("[" * 2000 + "]" * 2000, "Invalid input:")):
+                f.write_text(body, encoding="utf-8")
+                bad = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertEqual(bad.returncode, 2, bad.stderr)
+                self.assertEqual(bad.stdout, "")
+                self.assertIn(message, bad.stderr)
+                self.assertNotIn("Traceback", bad.stderr)
 
 
 if __name__ == "__main__":

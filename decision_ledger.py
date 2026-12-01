@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -10,19 +11,25 @@ from pathlib import Path
 LIMIT = 10_000
 KINDS = {"decision", "revision", "proposal", "quotation", "observation"}
 FIELDS = ("id", "repo", "scope", "key", "time", "kind", "value", "text")
+TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,6})?(Z|[+-](?:[01][0-9]|2[0-3]):[0-5][0-9])")
 
 
 def clean(value, name):
     if not isinstance(value, str) or not value.strip() or value.strip() != value:
         raise ValueError(f"{name} must be a nonempty trimmed string")
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in value):
+        raise ValueError(f"{name} contains an unpaired Unicode surrogate")
     return value
 
 
 def moment(value):
-    when = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    if when.tzinfo is None or when.utcoffset() is None:
-        raise ValueError("time must include a timezone")
-    return when
+    match = TIMESTAMP.fullmatch(value)
+    if not match:
+        raise ValueError("time must be YYYY-MM-DDTHH:MM:SS with optional 1–6 fractional digits and an explicit timezone (Z or ±HH:MM)")
+    fraction, zone = match.groups()
+    # Python 3.10 fromisoformat requires 3 or 6 fractional digits.
+    return datetime.fromisoformat(value[:19] + (fraction.ljust(7, "0") if fraction else "")
+                                  + ("+00:00" if zone == "Z" else zone))
 
 
 def rows(raw):
@@ -59,7 +66,7 @@ def resolve(raw, repo, scope, key):
     selected = sorted(
         (r for r in indexed.values() if identity(r) == selector), key=lambda r: (r["_when"], r["id"])
     )
-    accepted, successor, previous = {}, {}, {}
+    accepted, successors, previous = {}, {}, {}
     issues, ignored = [], []
     for r in selected:
         rid, kind = r["id"], r["kind"]
@@ -83,16 +90,18 @@ def resolve(raw, repo, scope, key):
                 reason = "previous value does not match predecessor"
             elif old["value"] == r["value"]:
                 reason = "replacement does not change the value"
-            elif ref in successor:
-                reason = "competing revisions point to the same predecessor"
             if reason:
                 issues.append({"reason": reason, "evidence": evidence(r)})
                 continue
             accepted[rid] = r
             previous[rid] = ref
-            successor[ref] = rid
+            branches = successors.setdefault(ref, [])
+            if branches:
+                issues.append({"reason": "competing revisions point to the same predecessor",
+                               "evidence": evidence(r), "related_revision_ids": [branches[0], rid]})
+            branches.append(rid)
 
-    heads = [r for rid, r in accepted.items() if rid not in successor]
+    heads = [r for rid, r in accepted.items() if rid not in successors]
     status = "current" if len(heads) == 1 and not issues else "ambiguous" if heads or issues else "unknown"
     current = heads[0] if status == "current" else None
     lineage = []
@@ -125,6 +134,10 @@ def unique_keys(pairs):
     return result
 
 
+def reject_nonfinite_constant(value):
+    raise ValueError(f"nonstandard JSON constant: {value}")
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("fixture", type=Path, help="JSON array of annotated fetched passages")
@@ -134,9 +147,10 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="show machine-readable findings")
     args = parser.parse_args(argv)
     try:
-        raw = json.loads(args.fixture.read_text(encoding="utf-8"), object_pairs_hook=unique_keys)
+        raw = json.loads(args.fixture.read_text(encoding="utf-8"), object_pairs_hook=unique_keys,
+                         parse_constant=reject_nonfinite_constant)
         result = resolve(raw, args.repo, args.scope, args.key)
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, RecursionError) as exc:
         print(f"Invalid input: {exc}", file=sys.stderr)
         return 2
     if args.json:
